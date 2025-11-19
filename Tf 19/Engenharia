@@ -1,0 +1,112 @@
+# Sistema de Monitoramento de Logística em Tempo Real (IoT) — Análise e Otimização de Arquitetura em Nuvem (AWS)
+
+Este repositório contém a análise completa e a proposta de otimização para o sistema de monitoramento IoT da empresa **LogiFast**, seguindo a metodologia de **5 passos de análise de arquitetura** estudada em aula.
+
+---
+
+## 📌 1. Cenário e Problema de Negócio
+
+A **LogiFast**, uma grande empresa global de logística, precisa monitorar em tempo real a localização, temperatura e umidade de milhares de contêineres refrigerados.  
+Cada dispositivo envia dados a cada 30 segundos, gerando **milhões de eventos por dia**.
+
+### Requisitos principais
+
+- **Funcional**: Ingestão, armazenamento e consulta rápida (últimas 72h).
+- **NFR crítico – Escala/Performance**:  
+  - Alta taxa de escrita sem perder eventos  
+  - Dashboards < 500 ms para dados recentes  
+- **NFR crítico – Custo**:  
+  - Armazenamento massivo deve ser otimizado (hot → cold).  
+
+---
+
+## 📌 2. Arquitetura Inicial (Simples) — Análise
+
+### Serviços usados inicialmente
+- Application Load Balancer (ALB)
+- EC2 (Ingestão)
+- Auto Scaling Group (2 instâncias fixas)
+- RDS Multi-AZ (Relacional)
+- EC2 (Dashboard)
+
+### Padrões identificados
+
+#### ✔️ Presentes
+- Alta disponibilidade parcial (ALB + RDS M-AZ)
+- Balanceamento de carga
+
+#### ❌ Ausentes ou mal aplicados
+- Streaming / filas (não há desacoplamento)
+- Escalabilidade elástica real (ASG fixo)
+- Hot/cold storage (tudo no RDS)
+- Banco otimizado para séries temporais (telemetria)
+- Camada de cache
+- CQRS (leitura e escrita no mesmo banco)
+
+---
+
+## 📌 3. Trade-offs e Gargalos Identificados
+
+### 🔥 Principal gargalo: **RDS Relacional**
+O RDS será o **primeiro componente a falhar** sob milhões de eventos/dia.
+
+- Baixo throughput de escrita comparado a bancos NoSQL/TS  
+- Contention por índices  
+- Latência de queries aumenta com volume  
+- Escalar RDS = caro (IOPS + storage + read replicas)  
+
+### ⚠️ Trade-off negativo atual
+**Simplicidade vs. Escalabilidade/Custo**
+
+> A solução é simples, porém **não escala** e **se torna extremamente cara** para dados de telemetria.
+
+---
+
+## 📌 4. Principais Problemas da Arquitetura Inicial
+
+- ❌ Ingestão direta no EC2 → risco de perda de eventos  
+- ❌ EC2 fixo → não absorve picos  
+- ❌ Falta de streaming → sem buffer, sem reprocessamento  
+- ❌ RDS como hot + cold storage → altíssimo custo  
+- ❌ Dashboard lendo do mesmo banco → aumenta latência  
+- ❌ Sem data lake → histórico caro e difícil de consultar  
+
+---
+
+## 📌 5. Arquitetura Otimizada Proposta (AWS)
+
+A seguir está a proposta de arquitetura que melhora **escala, performance e custo**.
+
+---
+
+## 🎯 Objetivos da nova arquitetura
+- Suportar ingestão massiva sem perda  
+- Garantir leitura < 500 ms  
+- Reduzir custo com hot/cold storage  
+- Implantar desacoplamento entre camadas  
+- Permitir reprocessamento e analytics  
+- Aumentar resiliência  
+
+---
+
+## 🏗️ Arquitetura Otimizada (Diagrama Mermaid)
+
+```mermaid
+flowchart LR
+    A[Dispositivos IoT] --> B[AWS IoT Core / API Gateway]
+    B --> C[Kinesis Data Streams]
+    
+    C --> D1[Lambda / Kinesis Analytics - Processamento]
+    C --> D2[Kinesis Firehose]
+
+    D1 --> E[Timestream (Hot Storage - 72h)]
+    D1 --> F[ElastiCache Redis - Cache para Dashboards]
+
+
+    D2 --> G[S3 Data Lake]
+    G --> H[Glacier - Arquivamento]
+
+    F --> I[Dashboard]
+    E --> I[Dashboard]
+
+    G --> J[Athena / Glue - Analytics]
